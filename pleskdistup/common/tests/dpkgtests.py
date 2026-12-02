@@ -1,9 +1,11 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 import os
 import subprocess
 import unittest
 import unittest.mock as mock
 import shutil
+import sys
+import tempfile
 
 import src.dpkg as dpkg
 
@@ -176,3 +178,50 @@ class TestPackageStatus(unittest.TestCase):
         self.assertTrue(dpkg.is_package_present("grub-pc"))
         for call in mock_run.call_args_list:
             self.assertEqual(call[0][0], ["/usr/bin/dpkg-query", "--showformat", "${db:Status-status}", "--show", "grub-pc"])
+
+
+class TestPackageManagerLock(unittest.TestCase):
+    HOLD_LOCK_SCRIPT = (
+        "import fcntl, sys, time\n"
+        "f = open(sys.argv[1], 'w')\n"
+        "fcntl.lockf(f, fcntl.LOCK_EX)\n"
+        "print('locked', flush=True)\n"
+        "time.sleep(float(sys.argv[2]))\n"
+    )
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.lock_file = os.path.join(self.tmpdir, "lock")
+        open(self.lock_file, "w").close()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir)
+
+    def _hold_lock(self, seconds: float) -> subprocess.Popen:
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLD_LOCK_SCRIPT, self.lock_file, str(seconds)],
+                                  stdout=subprocess.PIPE, universal_newlines=True)
+        assert holder.stdout is not None
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.addCleanup(holder.stdout.close)
+        self.assertEqual(holder.stdout.readline().strip(), "locked")
+        return holder
+
+    def test_missing_file_is_free(self):
+        self.assertIsNone(dpkg.get_lock_holder(os.path.join(self.tmpdir, "missing")))
+
+    def test_unlocked_file_is_free(self):
+        self.assertIsNone(dpkg.get_lock_holder(self.lock_file))
+
+    def test_holder_pid(self):
+        holder = self._hold_lock(30)
+        self.assertEqual(dpkg.get_lock_holder(self.lock_file), holder.pid)
+
+    def test_is_locked_free(self):
+        self.assertFalse(dpkg.is_locked([self.lock_file, os.path.join(self.tmpdir, "missing")]))
+
+    def test_is_locked_held(self):
+        other_file = os.path.join(self.tmpdir, "other")
+        open(other_file, "w").close()
+        self._hold_lock(30)
+        self.assertTrue(dpkg.is_locked([other_file, self.lock_file]))

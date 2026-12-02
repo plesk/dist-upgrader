@@ -1,14 +1,15 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
 import enum
 import os
 import re
 import subprocess
+import time
 import typing
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-from . import dist, log, mariadb, systemd, version, util
+from . import dist, log, mariadb, packages, systemd, version, util
 
 # http://autoinstall.plesk.com/products.inf3 is an xml file with available products,
 # including all versions of Plesk.
@@ -126,10 +127,22 @@ def list_installed_extensions() -> typing.List[typing.Tuple[str, str]]:
     return res
 
 
+def _wait_package_manager_lock(timeout: int = 300, check_interval: int = 5) -> bool:
+    deadline = time.monotonic() + timeout
+    while packages.is_locked():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(check_interval)
+    return True
+
+
 def install_extension(name: str) -> None:
     if not is_plesk_database_ready():
         raise PleskDatabaseIsDown(f"extension {name!r} installation")
 
+    # Extension post-install scripts run apt-get without waiting for its lock
+    if not _wait_package_manager_lock():
+        log.warn(f"Installing extension {name!r} while the package manager lock is still held")
     util.logged_check_call(["/usr/sbin/plesk", "bin", "extension", "--install", name])
 
 

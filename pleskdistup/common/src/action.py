@@ -129,18 +129,41 @@ class ActiveAction(Action):
       - `_is_revert_after_fail_required`  — trigger our own revert if we fail mid-prepare.
       - `_should_be_repeated_if_succeeded` — opt out of resume-skipping.
 
+    Retries: a phase hook that raises or returns `FAILED` is called again up to
+    `max_attempts` times in total, `retry_interval` seconds apart. Raise `max_attempts`
+    only for an action whose hooks, revert included, are safe to run again after a partial failure.
+
     Do NOT override any public wrappers (`invoke_*` / `is_*`) — the flow calls those;
     only the `_`-prefixed hooks/predicates below.
     """
 
+    max_attempts: int = 1
+    retry_interval: int = 5
+
     def invoke_prepare(self) -> ActionResult:
-        return self._prepare_action()
+        return self._invoke_with_retries(self._prepare_action)
 
     def invoke_post(self) -> ActionResult:
-        return self._post_action()
+        return self._invoke_with_retries(self._post_action)
 
     def invoke_revert(self) -> ActionResult:
-        return self._revert_action()
+        return self._invoke_with_retries(self._revert_action)
+
+    def _invoke_with_retries(self, hook: typing.Callable[[], ActionResult]) -> ActionResult:
+        attempt = 1
+        while True:
+            try:
+                result = hook()
+                if result.state is not ActionState.FAILED or attempt >= self.max_attempts:
+                    return result
+                reason = result.info or "the action returned FAILED"
+            except Exception as ex:
+                if attempt >= self.max_attempts:
+                    raise
+                reason = str(ex)
+            log.warn(f"Attempt {attempt} of {self.max_attempts} to {self} failed: {reason}. Retrying in {self.retry_interval} seconds")
+            time.sleep(self.retry_interval)
+            attempt += 1
 
     def on_prepare_failure(self) -> ActionResult:
         return self._on_prepare_failure()
