@@ -1,4 +1,4 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
 import os
 import subprocess
@@ -216,6 +216,8 @@ class UpdatePlesk(action.ActiveAction):
 class UpdatePleskExtensions(action.ActiveAction):
     _name: str
     extensions_to_update: typing.Optional[typing.Set[str]]
+    # An extension post-install fails when the background Plesk update manager takes the apt lock meanwhile
+    max_attempts = 3
 
     # If extensions_to_update is None or empty, all installed extensions are updated
     def __init__(
@@ -227,6 +229,7 @@ class UpdatePleskExtensions(action.ActiveAction):
         if not self.extensions_to_update:
             raise RuntimeError("extensions_to_update may not be empty")
         self._name = name
+        self._pending_extensions: typing.Optional[typing.List[str]] = None
 
     @property
     def name(self):
@@ -236,6 +239,15 @@ class UpdatePleskExtensions(action.ActiveAction):
         return res
 
     def _prepare_action(self) -> action.ActionResult:
+        # A retry must not run the post-install of an already updated extension again
+        if self._pending_extensions is None:
+            self._pending_extensions = self._find_extensions_to_update()
+        while self._pending_extensions:
+            plesk.install_extension(self._pending_extensions[0])
+            self._pending_extensions.pop(0)
+        return action.ActionResult()
+
+    def _find_extensions_to_update(self) -> typing.List[str]:
         try:
             installed_extensions = set(ext[0] for ext in plesk.list_installed_extensions())
         except plesk.PleskDatabaseIsDown:
@@ -243,18 +255,12 @@ class UpdatePleskExtensions(action.ActiveAction):
             installed_extensions = set()
 
         log.debug(f"Currently installed extensions: {installed_extensions}")
-        if installed_extensions:
-            res_ext = installed_extensions
-            if self.extensions_to_update is not None:
-                res_ext &= self.extensions_to_update
-            if res_ext:
-                ext_list = sorted(res_ext)
-                log.debug(f"Going to update extensions: {ext_list}")
-                for ext in ext_list:
-                    util.logged_check_call(
-                        ["/usr/sbin/plesk", "bin", "extension", "-i", str(ext)]
-                    )
-        return action.ActionResult()
+        res_ext = installed_extensions
+        if self.extensions_to_update is not None:
+            res_ext &= self.extensions_to_update
+        ext_list = sorted(res_ext)
+        log.debug(f"Going to update extensions: {ext_list}")
+        return ext_list
 
     def _post_action(self) -> action.ActionResult:
         return action.ActionResult()
