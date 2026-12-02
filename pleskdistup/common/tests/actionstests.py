@@ -1,4 +1,4 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 import json
 import os
 from unittest import mock
@@ -610,3 +610,75 @@ class TestCheckFlow(TestCase):
             flow.validate_actions()
             res = flow.make_checks()
             self.assertEqual(len(res), 5)
+
+
+class RetriedAction(SimpleAction):
+    max_attempts = 3
+    retry_interval = 7
+
+
+@mock.patch("src.action.time.sleep")
+class TestActionRetries(TestCase):
+
+    def test_single_attempt_by_default(self, sleep_mock):
+        failure_action = FailureAction()
+        failure_action._prepare_action = mock.Mock(return_value=action.ActionResult(action.ActionState.FAILED))
+        self.assertIs(failure_action.invoke_prepare().state, action.ActionState.FAILED)
+        failure_action._prepare_action.assert_called_once()
+        sleep_mock.assert_not_called()
+
+    def test_failed_result_retried_until_success(self, sleep_mock):
+        retried_action = RetriedAction()
+        retried_action._prepare_action = mock.Mock(side_effect=[
+            action.ActionResult(action.ActionState.FAILED),
+            action.ActionResult(action.ActionState.FAILED),
+            action.ActionResult(action.ActionState.SUCCESS),
+        ])
+        self.assertIs(retried_action.invoke_prepare().state, action.ActionState.SUCCESS)
+        self.assertEqual(retried_action._prepare_action.call_count, 3)
+        sleep_mock.assert_has_calls([mock.call(7), mock.call(7)])
+
+    def test_exception_retried_until_success(self, sleep_mock):
+        retried_action = RetriedAction()
+        retried_action._post_action = mock.Mock(side_effect=[Exception("first"), action.ActionResult()])
+        self.assertIs(retried_action.invoke_post().state, action.ActionState.SUCCESS)
+        self.assertEqual(retried_action._post_action.call_count, 2)
+        sleep_mock.assert_called_once_with(7)
+
+    def test_last_failed_result_returned(self, sleep_mock):
+        retried_action = RetriedAction()
+        last_result = action.ActionResult(action.ActionState.FAILED, info="last")
+        retried_action._revert_action = mock.Mock(side_effect=[
+            action.ActionResult(action.ActionState.FAILED),
+            action.ActionResult(action.ActionState.FAILED),
+            last_result,
+        ])
+        self.assertIs(retried_action.invoke_revert(), last_result)
+        self.assertEqual(retried_action._revert_action.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+
+    def test_last_exception_raised(self, sleep_mock):
+        retried_action = RetriedAction()
+        retried_action._prepare_action = mock.Mock(side_effect=[Exception("first"), Exception("second"), Exception("third")])
+        with self.assertRaisesRegex(Exception, "third"):
+            retried_action.invoke_prepare()
+        self.assertEqual(retried_action._prepare_action.call_count, 3)
+
+    def test_skipped_result_not_retried(self, sleep_mock):
+        retried_action = RetriedAction()
+        retried_action._prepare_action = mock.Mock(return_value=action.ActionResult(action.ActionState.SKIPPED))
+        self.assertIs(retried_action.invoke_prepare().state, action.ActionState.SKIPPED)
+        retried_action._prepare_action.assert_called_once()
+        sleep_mock.assert_not_called()
+
+    def test_flow_saves_success_after_retry(self, sleep_mock):
+        with open("actions.json", "w") as actions_data_file:
+            actions_data_file.write('{ "actions": [] }')
+        self.addCleanup(os.remove, "actions.json")
+        retried_action = RetriedAction()
+        retried_action._prepare_action = mock.Mock(side_effect=[Exception("locked"), action.ActionResult()])
+        with PrepareActionsFlowForTests({"test_retry": [retried_action]}) as flow:
+            flow.validate_actions()
+            self.assertTrue(flow.pass_actions())
+        with open("actions.json") as actions_data_file:
+            self.assertEqual(json.load(actions_data_file)["actions"], [{"stage": "test_retry", "name": "Simple action", "state": "success"}])
