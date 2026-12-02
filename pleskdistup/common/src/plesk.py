@@ -127,7 +127,7 @@ def list_installed_extensions() -> typing.List[typing.Tuple[str, str]]:
     return res
 
 
-def _wait_package_manager_lock(timeout: int = 300, check_interval: int = 5) -> bool:
+def _wait_package_manager_lock(timeout: int = 30, check_interval: int = 1) -> bool:
     deadline = time.monotonic() + timeout
     while packages.is_locked():
         if time.monotonic() >= deadline:
