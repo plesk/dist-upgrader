@@ -1,4 +1,4 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 import os
 import typing
 
@@ -45,6 +45,17 @@ def find_related_repofiles(repofiles_mask: str) -> typing.List[str]:
         return dpkg.find_related_repofiles(repofiles_mask)
     elif started_on.rhel_based:
         return rpm.find_related_repofiles(repofiles_mask)
+    else:
+        raise NotImplementedError(f"Unsupported distro {started_on}")
+
+
+def is_locked() -> bool:
+    started_on = dist.get_distro()
+    if started_on.deb_based:
+        return dpkg.is_locked()
+    elif started_on.rhel_based:
+        # yum and dnf wait for their lock by themselves, so a caller never has to
+        return False
     else:
         raise NotImplementedError(f"Unsupported distro {started_on}")
 

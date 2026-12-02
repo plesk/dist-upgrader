@@ -1,9 +1,11 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
+import fcntl
 import itertools
 import os
 import re
 import shutil
+import struct
 import subprocess
 import typing
 import time
@@ -11,6 +13,16 @@ import time
 from . import files, log, util
 
 DPKG_TEMPFAIL_RETRY: typing.List[int] = [30, 60, 90, 120]
+
+APT_LOCK_FILES = [
+    "/var/lib/dpkg/lock-frontend",
+    "/var/lib/dpkg/lock",
+    "/var/lib/apt/lists/lock",
+    "/var/cache/apt/archives/lock",
+]
+
+# struct flock on 64-bit Linux: l_type, l_whence, l_start, l_len, l_pid, padded to 32 bytes
+_FLOCK_FORMAT = "hhqqi4x"
 
 APT_CHOOSE_OLD_FILES_OPTIONS = [
     "-o", "Dpkg::Options::=--force-confdef",
@@ -150,6 +162,32 @@ def safely_install_packages(
         if violations:
             raise PackageProtectionError(protected_packages=violations)
     install_packages(pkgs, repository, force_package_config)
+
+
+def get_lock_holder(path: str) -> typing.Optional[int]:
+    """Return the pid of the process holding a lock on the file, or None if nobody holds it."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except FileNotFoundError:
+        return None
+    try:
+        # F_GETLK only asks the kernel; taking the lock even for an instant could fail a concurrent apt run
+        query = struct.pack(_FLOCK_FORMAT, fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
+        l_type, _, _, _, l_pid = struct.unpack(_FLOCK_FORMAT, fcntl.fcntl(fd, fcntl.F_GETLK, query))
+    finally:
+        os.close(fd)
+    return None if l_type == fcntl.F_UNLCK else l_pid
+
+
+def is_locked(lock_files: typing.Sequence[str] = APT_LOCK_FILES) -> bool:
+    """Return True if a process holds any of the apt/dpkg lock files, and log who holds them."""
+    locked = False
+    for path in lock_files:
+        pid = get_lock_holder(path)
+        if pid is not None:
+            log.info(f"{path} is locked by process {pid}")
+            locked = True
+    return locked
 
 
 def _exec_retry_when_locked(
