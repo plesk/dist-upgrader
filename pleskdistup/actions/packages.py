@@ -17,7 +17,7 @@ class AssertPackageIsNotInstalled(action.CheckAction):
             self.description = f"The '{package_name}' package is installed. Please remove it to proceed with the conversion."
 
     def _do_check(self) -> bool:
-        return len(packages.get_installed_packages_list(self.package_name)) == 0
+        return not packages.is_package_installed(self.package_name)
 
 
 class AssertAncientDebPackagesNotInstalled(action.CheckAction):
