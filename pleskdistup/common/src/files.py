@@ -65,9 +65,19 @@ def get_backup_filename(filename: str, ext: str = DEFAULT_BACKUP_EXTENSION) -> s
     return filename + ext
 
 
-def backup_file(filename: str, ext: str = DEFAULT_BACKUP_EXTENSION) -> None:
+def backup_file(filename: str, ext: str = DEFAULT_BACKUP_EXTENSION, keep_symlink: bool = False) -> None:
+    """Copy the file next to it; with keep_symlink, back a symlink up as a symlink to the same target."""
+    backup_path = get_backup_filename(filename, ext)
+    if keep_symlink and os.path.islink(filename):
+        if os.path.lexists(backup_path):
+            os.remove(backup_path)
+        os.symlink(os.readlink(filename), backup_path)
+        return
+
     if os.path.exists(filename):
-        backup_path = get_backup_filename(filename, ext)
+        # copyfile would write through a symlink left by an earlier backup with keep_symlink
+        if os.path.islink(backup_path):
+            os.remove(backup_path)
         shutil.copyfile(filename, backup_path)
         st = os.stat(filename)
         os.chown(backup_path, st.st_uid, st.st_gid)
@@ -76,7 +86,8 @@ def backup_file(filename: str, ext: str = DEFAULT_BACKUP_EXTENSION) -> None:
 
 
 def backup_exists(filename: str, ext: str = DEFAULT_BACKUP_EXTENSION) -> bool:
-    return os.path.exists(get_backup_filename(filename, ext))
+    # lexists: a symlink backup counts even when its target is gone
+    return os.path.lexists(get_backup_filename(filename, ext))
 
 
 def restore_file_from_backup(
@@ -85,7 +96,7 @@ def restore_file_from_backup(
     ext: str = DEFAULT_BACKUP_EXTENSION,
 ) -> None:
     backup_path = get_backup_filename(filename, ext)
-    if os.path.exists(backup_path):
+    if os.path.lexists(backup_path):
         shutil.move(backup_path, filename)
     elif remove_if_no_backup and os.path.exists(filename):
         os.remove(filename)
@@ -99,7 +110,7 @@ def remove_backup(
 ) -> None:
     backup_name = get_backup_filename(filename, ext)
     try:
-        if os.path.exists(backup_name):
+        if os.path.lexists(backup_name):
             os.remove(backup_name)
     except Exception as ex:
         if logf is not None:

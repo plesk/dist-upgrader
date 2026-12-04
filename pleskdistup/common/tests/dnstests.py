@@ -160,3 +160,96 @@ options {
             "chroot/subdir/included3.conf",
             "chroot/subdir/included4.conf"
         ])
+
+
+class TestGetResolvConfNameservers(unittest.TestCase):
+    TEST_FILE = "resolv.conf.test"
+
+    def tearDown(self):
+        if os.path.exists(self.TEST_FILE):
+            os.remove(self.TEST_FILE)
+
+    def _write(self, content: str) -> None:
+        with open(self.TEST_FILE, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    def test_no_file(self):
+        self.assertEqual(dns.get_resolv_conf_nameservers("nonexistent.conf"), [])
+
+    def test_systemd_resolved_stub(self):
+        self._write("""# This is /run/systemd/resolve/stub-resolv.conf managed by man:systemd-resolved(8).
+nameserver 127.0.0.53
+options edns0 trust-ad
+search example.com
+""")
+        self.assertEqual(dns.get_resolv_conf_nameservers(self.TEST_FILE), ["127.0.0.53"])
+
+    def test_several_nameservers_in_order(self):
+        self._write("""nameserver 127.0.0.53
+nameserver 10.0.0.1
+   nameserver   2001:db8::1
+""")
+        self.assertEqual(dns.get_resolv_conf_nameservers(self.TEST_FILE), ["127.0.0.53", "10.0.0.1", "2001:db8::1"])
+
+    def test_comments_and_other_keywords_ignored(self):
+        self._write("""#nameserver 10.0.0.2
+; nameserver 10.0.0.3
+nameservers 10.0.0.4
+nameserver
+domain example.com
+nameserver 10.0.0.1
+""")
+        self.assertEqual(dns.get_resolv_conf_nameservers(self.TEST_FILE), ["10.0.0.1"])
+
+    def test_no_nameservers(self):
+        self._write("""search example.com
+""")
+        self.assertEqual(dns.get_resolv_conf_nameservers(self.TEST_FILE), [])
+
+
+class TestIsResolvConfServedBySystemdResolvedOnly(unittest.TestCase):
+    TEST_FILE = "resolv.conf.test"
+    UPLINK_FILE = os.path.abspath("uplink-resolv.conf.test")
+
+    def tearDown(self):
+        for path in (self.TEST_FILE, self.UPLINK_FILE):
+            if os.path.lexists(path):
+                os.remove(path)
+
+    def _write(self, path: str, content: str) -> None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    def _check(self) -> bool:
+        return dns.is_resolv_conf_served_by_systemd_resolved_only(self.TEST_FILE, self.UPLINK_FILE)
+
+    def test_no_file(self):
+        self.assertFalse(self._check())
+
+    def test_stub_only(self):
+        self._write(self.TEST_FILE, """nameserver 127.0.0.53
+options edns0 trust-ad
+""")
+        self.assertTrue(self._check())
+
+    def test_stub_and_other_server(self):
+        self._write(self.TEST_FILE, """nameserver 127.0.0.53
+nameserver 10.0.0.1
+""")
+        self.assertFalse(self._check())
+
+    def test_other_server_only(self):
+        self._write(self.TEST_FILE, """nameserver 10.0.0.1
+""")
+        self.assertFalse(self._check())
+
+    def test_symlink_to_uplink_file(self):
+        self._write(self.UPLINK_FILE, """nameserver 10.0.0.1
+""")
+        # Relative, as /etc/resolv.conf -> ../run/systemd/resolve/resolv.conf
+        os.symlink(os.path.basename(self.UPLINK_FILE), self.TEST_FILE)
+        self.assertTrue(self._check())
+
+    def test_dangling_symlink_to_uplink_file(self):
+        os.symlink(self.UPLINK_FILE, self.TEST_FILE)
+        self.assertTrue(self._check())

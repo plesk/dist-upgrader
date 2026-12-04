@@ -10,7 +10,7 @@ import typing
 import urllib.request
 from abc import abstractmethod
 
-from pleskdistup.common import action, log, files, packages, php, plesk, rpm, selinux, version
+from pleskdistup.common import action, dns, log, files, packages, php, plesk, rpm, selinux, systemd, version
 
 
 class AssertNoRepositoryDuplicates(action.CheckAction):
@@ -606,6 +606,22 @@ class AssertDpkgNotLocked(action.CheckAction):
 
     def _do_check(self) -> bool:
         return subprocess.run(["/bin/fuser", "/var/lib/apt/lists/lock"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0
+
+
+class AssertSystemdResolvedHasUpstreamServers(action.CheckAction):
+    def __init__(self):
+        self.name = "checking if systemd-resolved has upstream DNS servers"
+        self.description = """systemd-resolved is the only DNS resolver of the server, and it has no upstream DNS servers ({uplink} lists none).
+\tThe conversion keeps DNS working through the dist-upgrade by using the upstream servers of systemd-resolved, so it cannot do that here.
+\tTo proceed, add a nameserver line with a working DNS server to {resolv_conf}. If {resolv_conf} is a symlink, replace it with a regular file first.
+""".format(uplink=dns.SYSTEMD_RESOLVED_UPLINK_RESOLV_CONF_PATH, resolv_conf=dns.RESOLV_CONF_PATH)
+
+    def _do_check(self) -> bool:
+        if not systemd.is_service_active("systemd-resolved.service") or not dns.is_resolv_conf_served_by_systemd_resolved_only():
+            return True
+        upstream_servers = dns.get_resolv_conf_nameservers(dns.SYSTEMD_RESOLVED_UPLINK_RESOLV_CONF_PATH)
+        log.debug(f"Upstream DNS servers of systemd-resolved: {upstream_servers}")
+        return len(upstream_servers) > 0
 
 
 class MinFreeDiskSpaceViolation(typing.NamedTuple):

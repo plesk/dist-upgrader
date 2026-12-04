@@ -726,3 +726,112 @@ class BackupFileTests(unittest.TestCase):
         files.backup_file(missing)
 
         self.assertFalse(os.path.exists(files.get_backup_filename(missing)))
+
+
+class BackupSymlinkTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.target = os.path.join(self.temp_dir, "target.conf")
+        self.link = os.path.join(self.temp_dir, "link.conf")
+        self.backup = files.get_backup_filename(self.link)
+        with open(self.target, "w") as f:
+            f.write("target content")
+        os.symlink(self.target, self.link)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir)
+
+    def test_backup_copies_target_content_by_default(self):
+        files.backup_file(self.link)
+
+        self.assertFalse(os.path.islink(self.backup))
+        with open(self.backup) as f:
+            self.assertEqual(f.read(), "target content")
+
+    def test_backup_keeps_symlink(self):
+        files.backup_file(self.link, keep_symlink=True)
+
+        self.assertTrue(os.path.islink(self.backup))
+        self.assertEqual(os.readlink(self.backup), self.target)
+
+    def test_backup_keeps_relative_symlink(self):
+        os.remove(self.link)
+        os.symlink("target.conf", self.link)
+
+        files.backup_file(self.link, keep_symlink=True)
+
+        self.assertEqual(os.readlink(self.backup), "target.conf")
+
+    def test_backup_keeps_symlink_over_old_backup(self):
+        with open(self.backup, "w") as f:
+            f.write("old backup")
+
+        files.backup_file(self.link, keep_symlink=True)
+
+        self.assertEqual(os.readlink(self.backup), self.target)
+
+    def test_backup_keeps_symlink_over_dangling_old_backup(self):
+        os.symlink(os.path.join(self.temp_dir, "gone.conf"), self.backup)
+
+        files.backup_file(self.link, keep_symlink=True)
+
+        self.assertEqual(os.readlink(self.backup), self.target)
+
+    def _backup_regular_file_over_symlink_backup(self, old_backup_target: str) -> None:
+        regular = os.path.join(self.temp_dir, "regular.conf")
+        with open(regular, "w") as f:
+            f.write("regular content")
+        backup = files.get_backup_filename(regular)
+        os.symlink(old_backup_target, backup)
+
+        files.backup_file(regular)
+
+        self.assertFalse(os.path.islink(backup))
+        with open(backup) as f:
+            self.assertEqual(f.read(), "regular content")
+
+    def test_backup_over_symlink_backup_does_not_write_through_it(self):
+        self._backup_regular_file_over_symlink_backup(self.target)
+
+        with open(self.target) as f:
+            self.assertEqual(f.read(), "target content")
+
+    def test_backup_over_dangling_symlink_backup_does_not_create_its_target(self):
+        gone = os.path.join(self.temp_dir, "gone.conf")
+
+        self._backup_regular_file_over_symlink_backup(gone)
+
+        self.assertFalse(os.path.exists(gone))
+
+    def test_keep_symlink_copies_regular_file(self):
+        os.remove(self.link)
+        shutil.copyfile(self.target, self.link)
+
+        files.backup_file(self.link, keep_symlink=True)
+
+        self.assertFalse(os.path.islink(self.backup))
+        with open(self.backup) as f:
+            self.assertEqual(f.read(), "target content")
+
+    def test_restore_returns_dangling_symlink(self):
+        files.backup_file(self.link, keep_symlink=True)
+        os.remove(self.link)
+        with open(self.link, "w") as f:
+            f.write("replacement")
+        os.remove(self.target)
+
+        self.assertTrue(files.backup_exists(self.link))
+        files.restore_file_from_backup(self.link)
+
+        self.assertTrue(os.path.islink(self.link))
+        self.assertEqual(os.readlink(self.link), self.target)
+        self.assertFalse(os.path.lexists(self.backup))
+
+    def test_remove_dangling_symlink_backup(self):
+        files.backup_file(self.link, keep_symlink=True)
+        os.remove(self.target)
+
+        files.remove_backup(self.link)
+
+        self.assertFalse(os.path.lexists(self.backup))
