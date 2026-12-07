@@ -1789,6 +1789,89 @@ gpgcheck=0
         self._compare_file_but_skip_empty(os.path.join(self.TEST_DIRECTORY, "keepid.repo"), expected_leapp_repos)
         self._compare_mapping_json(os.path.join(self.TEST_DIRECTORY, "keepid_map.json"), expected_mapping_json)
 
+    def test_format_2_0_0_keys_targets_by_distro(self):
+        with open("format2.repo", "w") as f:
+            f.write("[repo1]\nname=repo1\nbaseurl=http://repo1\nenabled=1\ngpgcheck=0\n")
+
+        leapp_configs.create_leapp_vendor_repository_adoption(
+            "format2.repo", self.TEST_DIRECTORY,
+            distro="almalinux", source_major_version="9", target_major_version="10",
+            leapp_conf_format_version="2.0.0",
+        )
+
+        with open(os.path.join(self.TEST_DIRECTORY, "format2_map.json")) as f:
+            actual_json = json.load(f)
+        self.assertEqual(actual_json["version_format"], "2.0.0")
+        self.assertEqual(actual_json["mapping"][0]["entries"],
+                         [{"source": "repo1", "target": {"default": ["alma-repo1"]}}])
+
+
+class AddRepositoriesMappingJsonTests(unittest.TestCase):
+    REPOFILE = "mapped.repo"
+    LEAPP_REPOS_FILE = "leapp_upgrade_repositories.repo"
+    MAP_JSON = "repomap.json"
+
+    def setUp(self):
+        with open(self.REPOFILE, "w") as f:
+            f.write("[repo1]\nname=repo1\nbaseurl=http://repo1\nenabled=1\ngpgcheck=0\n")
+
+    def tearDown(self):
+        for file in (self.REPOFILE, self.LEAPP_REPOS_FILE, self.MAP_JSON):
+            if os.path.exists(file):
+                os.remove(file)
+
+    def _write_repomap(self, version_format: str, existing_target: typing.Any) -> None:
+        with open(self.MAP_JSON, "w") as f:
+            json.dump({
+                "datetime": "202607290705Z",
+                "version_format": version_format,
+                "provided_data_streams": ["5.0"],
+                "mapping": [{
+                    "source_major_version": "9",
+                    "target_major_version": "10",
+                    "entries": [{"source": "baseos", "target": existing_target}],
+                }],
+                "repositories": [],
+            }, f)
+
+    def _map_repofile(self) -> dict:
+        leapp_configs.add_repositories_mapping_json([self.REPOFILE],
+                                                    leapp_repos_file_path=self.LEAPP_REPOS_FILE,
+                                                    mapjson_path=self.MAP_JSON,
+                                                    distro="almalinux",
+                                                    source_major_version="9",
+                                                    target_major_version="10")
+        with open(self.MAP_JSON) as f:
+            return json.load(f)
+
+    def test_format_2_0_0_target_keyed_by_distro(self):
+        self._write_repomap("2.0.0", {"default": ["almalinux10-baseos"]})
+
+        mapping = self._map_repofile()
+
+        self.assertEqual(mapping["version_format"], "2.0.0")
+        self.assertEqual(mapping["mapping"][0]["entries"], [
+            {"source": "baseos", "target": {"default": ["almalinux10-baseos"]}},
+            {"source": "repo1", "target": {"default": ["alma-repo1"]}},
+        ])
+        # leapp 0.25 reads "distro" of every repository entry and fails without it
+        self.assertEqual(mapping["repositories"], [
+            {"pesid": "repo1", "entries": [{"major_version": "9", "repoid": "repo1", "arch": "x86_64",
+                                            "channel": "ga", "repo_type": "rpm", "distro": "almalinux"}]},
+            {"pesid": "alma-repo1", "entries": [{"major_version": "10", "repoid": "alma-repo1", "arch": "x86_64",
+                                                 "channel": "ga", "repo_type": "rpm", "distro": "almalinux"}]},
+        ])
+
+    def test_format_1_3_0_target_is_list(self):
+        self._write_repomap("1.3.0", ["almalinux10-baseos"])
+
+        mapping = self._map_repofile()
+
+        self.assertEqual(mapping["mapping"][0]["entries"], [
+            {"source": "baseos", "target": ["almalinux10-baseos"]},
+            {"source": "repo1", "target": ["alma-repo1"]},
+        ])
+
 
 class IsRepoOkTests(unittest.TestCase):
     def test_simple_repo(self):
