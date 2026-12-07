@@ -18,6 +18,7 @@ LEAPP_MAP_JSON_PATH = os.path.join(PATH_TO_CONFIGFILES, "repomap.json")
 LEAPP_PKGS_CONF_PATH = os.path.join(PATH_TO_CONFIGFILES, "pes-events.json")
 LEAPP_VENDORS_DIR_PATH = os.path.join(PATH_TO_CONFIGFILES, "vendors.d")
 LEAPP_EPEL_MAPPING_PATH = os.path.join(LEAPP_VENDORS_DIR_PATH, "epel_pes.json")
+LEAPP_CONF_FORMAT_VERSION_DISTRO_TARGETS = "2.0.0"
 
 
 def do_replacement(
@@ -514,7 +515,7 @@ def _add_repository_mapping_entry(dst: dict, id: typing.Optional[str],
     """
     Add a repository mapping entry to the given JSON object. The JSON object format specified by leapp.
     Format was originally taken from /etc/leapp/files/vendor.d/mariadb_map.json. Leapp version - 0.18.0-2
-    On modern leapp versions format might be different.
+    The shape of the mapping target follows the "version_format" of the JSON object.
 
     Args:
         dst (dict): The JSON object to which the mapping entry will be added.
@@ -524,9 +525,15 @@ def _add_repository_mapping_entry(dst: dict, id: typing.Optional[str],
     if id is None or new_id is None:
         raise ValueError(f"Repository {id!r} has no new_id mapping {new_id!r}")
 
+    target: typing.Union[typing.List[str], typing.Dict[str, typing.List[str]]] = [new_id]
+    # Format 2.0.0 (leapp-repository 0.25) keys the targets by the target distro and
+    # rejects a mapping entry without the "default" key.
+    if dst.get("version_format") == LEAPP_CONF_FORMAT_VERSION_DISTRO_TARGETS:
+        target = {"default": [new_id]}
+
     dst["mapping"][0]["entries"].append({
         "source": id,
-        "target": [new_id],
+        "target": target,
     })
 
     src_entry = {
