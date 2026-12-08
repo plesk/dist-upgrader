@@ -284,6 +284,24 @@ def update_package_list(tmpfail_retry_intervals: typing.Optional[typing.List[int
     _exec_retry_when_locked(cmd, tmpfail_retry_intervals)
 
 
+def _parse_apt_get_print_uris(data: str) -> typing.List[str]:
+    re_uri = re.compile(r"'(?P<uri>[^']+)' ")
+    return [m["uri"] for m in map(re_uri.match, data.splitlines()) if m]
+
+
+def get_upgrade_download_uris(allow_downgrade: bool = False) -> typing.List[str]:
+    """Return the URIs of the package files that 'apt-get upgrade' would download."""
+    cmd = ["/usr/bin/apt-get", "--print-uris", "-qq", "upgrade"]
+    if allow_downgrade:
+        cmd += ["--allow-downgrades"]
+    cmd_out = subprocess.check_output(
+        cmd,
+        env={"PATH": os.environ["PATH"], "LC_ALL": "C", "LANG": "C"},
+        universal_newlines=True,
+    )
+    return _parse_apt_get_print_uris(cmd_out)
+
+
 def upgrade_packages(
     pkgs: typing.Optional[typing.List[str]] = None,
     tmpfail_retry_intervals: typing.Optional[typing.List[int]] = None,
