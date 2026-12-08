@@ -124,6 +124,25 @@ deb-src http://example2.com/repo/ubuntu focal main
         self.assertTrue(dpkg.is_repository_url_enabled("example1.com/repo/ubuntu", sources_dir=self.TEST_DIR))
         self.assertTrue(dpkg.is_repository_url_enabled("example2.com/repo/ubuntu", sources_dir=self.TEST_DIR))
 
+    def test_repository_in_sources_list(self):
+        sources_list = os.path.join(self.TEST_DIR, "sources.list")
+        os.makedirs(os.path.join(self.TEST_DIR, "sources.list.d"))
+        with open(sources_list, "w") as test_file:
+            test_file.write("deb http://example.com/repo/ubuntu focal main\n")
+        self.assertTrue(dpkg.is_repository_url_enabled(
+            "example.com/repo/ubuntu", sources_dir=os.path.join(self.TEST_DIR, "sources.list.d"), sources_list=sources_list,
+        ))
+        self.assertFalse(dpkg.is_repository_url_enabled(
+            "example2.com/repo/ubuntu", sources_dir=os.path.join(self.TEST_DIR, "sources.list.d"), sources_list=sources_list,
+        ))
+
+    def test_no_sources_list(self):
+        with open(os.path.join(self.TEST_DIR, "test.list"), "w") as test_file:
+            test_file.write("deb http://example.com/repo/ubuntu focal main\n")
+        self.assertTrue(dpkg.is_repository_url_enabled(
+            "example.com/repo/ubuntu", sources_dir=self.TEST_DIR, sources_list=os.path.join(self.TEST_DIR, "nonexistent.list"),
+        ))
+
 
 class TestParseAptGetPrintUris(unittest.TestCase):
     def test_empty_output(self):

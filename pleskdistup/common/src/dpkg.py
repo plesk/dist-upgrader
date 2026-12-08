@@ -455,13 +455,20 @@ def allow_package_from_repository(package: str, repository: str) -> None:
         os.remove(pin_file)
 
 
-def is_repository_url_enabled(repository_url: str, sources_dir: str = "/etc/apt/sources.list.d/") -> bool:
+def is_repository_url_enabled(
+    repository_url: str,
+    sources_dir: str = "/etc/apt/sources.list.d/",
+    sources_list: str = "/etc/apt/sources.list",
+) -> bool:
     """
-    Check if the repository is enabled.
+    Check if the repository is enabled in the main sources list or in a list file of the sources directory.
     :param repository_url: URL of the repository
     :return: True if the repository is enabled, False otherwise
     """
-    for repofile in find_all_repofiles(sources_dir=sources_dir):
+    repofiles = find_all_repofiles(sources_dir=sources_dir)
+    if os.path.exists(sources_list):
+        repofiles.insert(0, sources_list)
+    for repofile in repofiles:
         with open(repofile, "r") as f:
             for line in f:
                 line = line.strip().rstrip()
