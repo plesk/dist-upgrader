@@ -124,6 +124,64 @@ deb-src http://example2.com/repo/ubuntu focal main
         self.assertTrue(dpkg.is_repository_url_enabled("example1.com/repo/ubuntu", sources_dir=self.TEST_DIR))
         self.assertTrue(dpkg.is_repository_url_enabled("example2.com/repo/ubuntu", sources_dir=self.TEST_DIR))
 
+    def test_repository_in_sources_list(self):
+        sources_list = os.path.join(self.TEST_DIR, "sources.list")
+        os.makedirs(os.path.join(self.TEST_DIR, "sources.list.d"))
+        with open(sources_list, "w") as test_file:
+            test_file.write("deb http://example.com/repo/ubuntu focal main\n")
+        self.assertTrue(dpkg.is_repository_url_enabled(
+            "example.com/repo/ubuntu", sources_dir=os.path.join(self.TEST_DIR, "sources.list.d"), sources_list=sources_list,
+        ))
+        self.assertFalse(dpkg.is_repository_url_enabled(
+            "example2.com/repo/ubuntu", sources_dir=os.path.join(self.TEST_DIR, "sources.list.d"), sources_list=sources_list,
+        ))
+
+    def test_no_sources_list(self):
+        with open(os.path.join(self.TEST_DIR, "test.list"), "w") as test_file:
+            test_file.write("deb http://example.com/repo/ubuntu focal main\n")
+        self.assertTrue(dpkg.is_repository_url_enabled(
+            "example.com/repo/ubuntu", sources_dir=self.TEST_DIR, sources_list=os.path.join(self.TEST_DIR, "nonexistent.list"),
+        ))
+
+
+class TestParseAptGetPrintUris(unittest.TestCase):
+    def test_empty_output(self):
+        self.assertEqual(dpkg._parse_apt_get_print_uris(""), [])
+
+    def test_several_packages(self):
+        # apt 2.2 prints no hash for a package from a Packages index without one, apt 3 prints MD5Sum
+        data = (
+            "'http://deb.debian.org/debian-security/pool/updates/main/s/sysstat/sysstat_12.5.2-2%2bdeb11u1_amd64.deb' "
+            "sysstat_12.5.2-2+deb11u1_amd64.deb 603460 \n"
+            "'https://example.com/debian/pool/main/b/bind9/bind9_1%3a9.16.50-1~deb11u2_amd64.deb' "
+            "bind9_1%3a9.16.50-1~deb11u2_amd64.deb 503012 MD5Sum:4567ef01\n"
+        )
+        self.assertEqual(dpkg._parse_apt_get_print_uris(data), [
+            "http://deb.debian.org/debian-security/pool/updates/main/s/sysstat/sysstat_12.5.2-2%2bdeb11u1_amd64.deb",
+            "https://example.com/debian/pool/main/b/bind9/bind9_1%3a9.16.50-1~deb11u2_amd64.deb",
+        ])
+
+    def test_other_lines_ignored(self):
+        data = (
+            "Reading package lists...\n"
+            "W: Some warning with 'quotes' inside\n"
+            "'http://example.com/pool/a/a_1_all.deb' a_1_all.deb 10 SHA256:00\n"
+        )
+        self.assertEqual(dpkg._parse_apt_get_print_uris(data), ["http://example.com/pool/a/a_1_all.deb"])
+
+
+class TestGetUpgradeDownloadUris(unittest.TestCase):
+    @mock.patch("subprocess.check_output", return_value="'http://example.com/pool/a/a_1_all.deb' a_1_all.deb 10 \n")
+    def test_command(self, check_output):
+        self.assertEqual(dpkg.get_upgrade_download_uris(), ["http://example.com/pool/a/a_1_all.deb"])
+        self.assertEqual(check_output.call_args[0][0], ["/usr/bin/apt-get", "--print-uris", "-qq", "upgrade"])
+        self.assertEqual(check_output.call_args[1]["env"]["LC_ALL"], "C")
+
+    @mock.patch("subprocess.check_output", return_value="")
+    def test_allow_downgrade(self, check_output):
+        dpkg.get_upgrade_download_uris(allow_downgrade=True)
+        self.assertEqual(check_output.call_args[0][0], ["/usr/bin/apt-get", "--print-uris", "-qq", "upgrade", "--allow-downgrades"])
+
 
 def _dpkg_query_result(returncode: int, stdout: str) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")

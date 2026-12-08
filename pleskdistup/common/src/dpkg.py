@@ -284,6 +284,24 @@ def update_package_list(tmpfail_retry_intervals: typing.Optional[typing.List[int
     _exec_retry_when_locked(cmd, tmpfail_retry_intervals)
 
 
+def _parse_apt_get_print_uris(data: str) -> typing.List[str]:
+    re_uri = re.compile(r"'(?P<uri>[^']+)' ")
+    return [m["uri"] for m in map(re_uri.match, data.splitlines()) if m]
+
+
+def get_upgrade_download_uris(allow_downgrade: bool = False) -> typing.List[str]:
+    """Return the URIs of the package files that 'apt-get upgrade' would download."""
+    cmd = ["/usr/bin/apt-get", "--print-uris", "-qq", "upgrade"]
+    if allow_downgrade:
+        cmd += ["--allow-downgrades"]
+    cmd_out = subprocess.check_output(
+        cmd,
+        env={"PATH": os.environ["PATH"], "LC_ALL": "C", "LANG": "C"},
+        universal_newlines=True,
+    )
+    return _parse_apt_get_print_uris(cmd_out)
+
+
 def upgrade_packages(
     pkgs: typing.Optional[typing.List[str]] = None,
     tmpfail_retry_intervals: typing.Optional[typing.List[int]] = None,
@@ -437,13 +455,20 @@ def allow_package_from_repository(package: str, repository: str) -> None:
         os.remove(pin_file)
 
 
-def is_repository_url_enabled(repository_url: str, sources_dir: str = "/etc/apt/sources.list.d/") -> bool:
+def is_repository_url_enabled(
+    repository_url: str,
+    sources_dir: str = "/etc/apt/sources.list.d/",
+    sources_list: str = "/etc/apt/sources.list",
+) -> bool:
     """
-    Check if the repository is enabled.
+    Check if the repository is enabled in the main sources list or in a list file of the sources directory.
     :param repository_url: URL of the repository
     :return: True if the repository is enabled, False otherwise
     """
-    for repofile in find_all_repofiles(sources_dir=sources_dir):
+    repofiles = find_all_repofiles(sources_dir=sources_dir)
+    if os.path.exists(sources_list):
+        repofiles.insert(0, sources_list)
+    for repofile in repofiles:
         with open(repofile, "r") as f:
             for line in f:
                 line = line.strip().rstrip()

@@ -1,9 +1,10 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
 import os
 import shutil
 import subprocess
 import typing
+import urllib.parse
 
 from pleskdistup.common import action, dns, dpkg, files, log, motd, packages, systemd
 
@@ -327,6 +328,68 @@ class AssertPackageAvailable(action.CheckAction):
 
     def _do_check(self) -> bool:
         if not packages.is_package_available(self.package_name) and not packages.is_package_installed(self.package_name):
+            return False
+        return True
+
+
+class AssertAptUpgradePackagesDownloadable(action.CheckAction):
+    """
+    Check that the apt repositories still serve the package files 'apt-get upgrade' would download.
+    """
+    MISSING_HTTP_CODES = ("404", "410")
+    CURL_PATH = "/usr/bin/curl"
+
+    def __init__(
+        self,
+        allow_downgrade: bool = False,
+        description_addition: str = "",
+        skip_if_repository_enabled: typing.Optional[str] = None,
+    ):
+        self.name = "checking if the packages to upgrade can be downloaded"
+        self.description = """The following package files cannot be downloaded from the configured repositories (HTTP 404 or 410),
+\tso the upgrade of packages would fail:
+\t- {}
+
+\tRun 'apt-get update' and make sure the repositories still provide these packages.
+"""
+        self.description_addition = description_addition
+        self.allow_downgrade = allow_downgrade
+        self.skip_if_repository_enabled = skip_if_repository_enabled
+
+    def _do_check(self) -> bool:
+        if not os.path.exists(self.CURL_PATH):
+            log.warn(f"{self.CURL_PATH} is not found, skipping the check of the packages to upgrade")
+            return True
+
+        if self.skip_if_repository_enabled is not None and dpkg.is_repository_url_enabled(self.skip_if_repository_enabled):
+            log.debug(f"Repository {self.skip_if_repository_enabled!r} is enabled, skipping the check")
+            return True
+
+        missing = []
+        unreachable_hosts: typing.Set[str] = set()
+        for uri in dpkg.get_upgrade_download_uris(self.allow_downgrade):
+            parsed = urllib.parse.urlparse(uri)
+            if parsed.scheme not in ("http", "https") or parsed.netloc in unreachable_hosts:
+                continue
+            # A source line may carry credentials in the URI; logs end up in feedback archives
+            shown_uri = parsed._replace(netloc=parsed.netloc.rpartition("@")[2]).geturl()
+            result = subprocess.run(
+                [self.CURL_PATH, "-s", "-I", "-L", "-o", "/dev/null", "-w", "%{http_code}",
+                 "--connect-timeout", "5", "--max-time", "10", uri],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                universal_newlines=True,
+                check=False,
+            )
+            log.debug(f"HTTP code of {shown_uri}: {result.stdout!r}")
+            if result.stdout in self.MISSING_HTTP_CODES:
+                missing.append(shown_uri)
+            elif result.stdout == "000":
+                # apt may reach the host through a proxy of its own; one timeout per host is enough
+                unreachable_hosts.add(parsed.netloc)
+
+        if missing:
+            self.description = self.description.format("\n\t- ".join(missing)) + self.description_addition
             return False
         return True
 
