@@ -12,8 +12,8 @@ MARIADB_VERSION_ON_UBUNTU_20 = mariadb.MariaDBVersion("10.3.38")
 
 
 class AddMysqlConnector(action.ActiveAction):
-    def __init__(self):
-        self.name = "install MySQL connector"
+    def __init__(self) -> None:
+        self.name = "install mysql connector"
 
     def _is_required(self) -> bool:
         return mariadb.is_mysql_installed()
