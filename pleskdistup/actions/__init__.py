@@ -16,5 +16,6 @@ from .packages import *
 from .php import *
 from .plesk import *
 from .rpm import *
+from .services import *
 from .spamassassin import *
 from .systemd import *
