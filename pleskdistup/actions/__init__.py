@@ -11,6 +11,7 @@ from .grub import *
 from .leapp import *
 from .mariadb import *
 from .mounts import *
+from .network_manager import *
 from .packages import *
 from .php import *
 from .plesk import *
