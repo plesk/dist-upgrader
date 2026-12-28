@@ -489,6 +489,8 @@ class RemovePackagesOnFinish(action.ActiveAction):
         return 5 * len(self.packages_to_remove)
 
 
+# ToDo. Implement DEB-based support: this reads /etc/yum.repos.d repo files
+# directly, DEB would need to read Plesk's apt sources.list.d files instead.
 class AssertPleskRepositoriesNotNoneLink(action.CheckAction):
     def __init__(self):
         self.name = "checking if plesk repositories does not have a 'none' link"
@@ -530,6 +532,9 @@ class CheckSourcePointsToArchiveURL(action.CheckAction):
         return True
 
 
+# ToDo. Implement DEB-based support: only the package lookup
+# (rpm.filter_installed_packages) is RPM-specific, the rest already goes
+# through the plesk installer.
 class ReinstallRoundcubePleskComponents(action.ActiveAction):
     def __init__(self):
         self.name = "re-installing roundcube plesk components"
@@ -560,6 +565,8 @@ class ReinstallRoundcubePleskComponents(action.ActiveAction):
         return 3 * 60
 
 
+# ToDo. Implement DEB-based support: same RPM-only package lookup
+# (rpm.filter_installed_packages) as ReinstallRoundcubePleskComponents.
 class ReinstallPhpmyadminPleskComponents(action.ActiveAction):
     def __init__(self) -> None:
         self.name = "re-installing plesk components"

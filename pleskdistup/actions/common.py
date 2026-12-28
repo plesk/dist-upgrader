@@ -149,6 +149,8 @@ class RecreateAwstatsConfigurationFiles(action.ActiveAction):
         return int(len(self.get_awstats_domains()) / 10) + 5
 
 
+# ToDo. Implement DEB-based support: this cleans up an ".rpmnew" drop-in, DEB's
+# equivalent would be ".dpkg-dist".
 class FixSyslogLogrotateConfig(action.ActiveAction):
     config_path: str
     path_to_backup: str

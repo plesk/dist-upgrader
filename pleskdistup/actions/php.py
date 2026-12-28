@@ -8,6 +8,10 @@ from pleskdistup.common import action, systemd
 OS_VENDOR_PHP_FPM_CONFIG = "/etc/php-fpm.d/www.conf"
 
 
+# ToDo. Implement DEB-based support: OS_VENDOR_PHP_FPM_CONFIG, the ".rpmnew"/
+# ".rpmsave" handling and the single "php-fpm" service name are all RPM-only —
+# Debian/Ubuntu use versioned phpX.Y-fpm services, their own pool.d paths and
+# ".dpkg-dist"/".dpkg-old" suffixes instead.
 class FixOsVendorPhpFpmConfiguration(action.ActiveAction):
     def __init__(self) -> None:
         self.name = "fix OS vendor PHP configuration"

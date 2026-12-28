@@ -13,6 +13,8 @@ from abc import abstractmethod
 from pleskdistup.common import action, dns, log, files, packages, php, plesk, rpm, selinux, systemd, version
 
 
+# ToDo. Implement DEB-based support: this shells out to yum directly, DEB would
+# need an apt equivalent of "check-update".
 class AssertPackagesUpToDate(action.CheckAction):
     def __init__(self):
         self.name = "checking if all packages are up to date"

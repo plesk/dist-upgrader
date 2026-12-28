@@ -6,6 +6,9 @@ from pleskdistup.common import util
 from .systemd import StopStartServices
 
 
+# ToDo. Implement DEB-based support: _is_required shells out to chkconfig,
+# RHEL-family legacy init tooling with no DEB equivalent (would need
+# "systemctl is-enabled proftpd" or checking /etc/xinetd.d instead).
 class PostStartProftpd(StopStartServices):
     def __init__(self) -> None:
         super().__init__(["proftpd.socket"], disable_on_prep=False)
