@@ -35,7 +35,7 @@ class FixNamedConfig(action.ActiveAction):
 
         if os.path.getsize(target_file) == 0:
             with open(target_file, "w") as f:
-                f.write("# almalinux8to9 workaround commentary")
+                f.write("# dist-upgrade workaround commentary")
 
     def _prepare_action(self) -> action.ActionResult:
         for bind_configs in dns.get_all_includes_from_bind_config(self.named_conf, chroot_dir=self.chrooted_configuration_path):
@@ -106,8 +106,14 @@ class DisableSuspiciousKernelModules(action.ActiveAction):
 
 
 class RecreateAwstatsConfigurationFiles(action.ActiveAction):
-    def __init__(self) -> None:
+    model_conf_path: typing.Optional[str]
+
+    def __init__(self, model_conf_path: typing.Optional[str] = None) -> None:
         self.name = "recreate AWStats configuration files for domains"
+        self.model_conf_path = model_conf_path
+
+    def _is_required(self) -> bool:
+        return self.model_conf_path is None or os.path.exists(self.model_conf_path)
 
     def get_awstats_domains(self) -> typing.Set[str]:
         domains_awstats_directory = "/usr/local/psa/etc/awstats/"
