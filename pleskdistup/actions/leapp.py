@@ -1,6 +1,6 @@
 # Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
-from pleskdistup.common import action, files, rpm, util
+from pleskdistup.common import action, files, leapp_configs, rpm, util
 
 import glob
 import os
@@ -160,3 +160,32 @@ class RemoveLeappReposDisablement(action.ActiveAction):
 
     def estimate_prepare_time(self) -> int:
         return 1
+
+
+class DisablePesEventsRemovePackages(action.ActiveAction):
+    _list_of_packages_to_remove: typing.List[str]
+    _repos: typing.Optional[typing.List[str]]
+
+    def __init__(self, list_of_packages_to_remove: typing.List[str], repos: typing.Optional[typing.List[str]] = None):
+        self.name = "disable PES events and remove related packages"
+        self._list_of_packages_to_remove = list_of_packages_to_remove
+        self._repos = repos
+
+    def _prepare_action(self) -> action.ActionResult:
+        if os.path.exists(leapp_configs.LEAPP_PKGS_CONF_PATH):
+            files.backup_file(leapp_configs.LEAPP_PKGS_CONF_PATH)
+        else:
+            return action.ActionResult()
+
+        for package in self._list_of_packages_to_remove:
+            for r in self._repos if self._repos is not None else [None]:
+                leapp_configs.rm_package_from_pes_events(package, r)
+        return action.ActionResult()
+
+    def _post_action(self) -> action.ActionResult:
+        files.restore_file_from_backup(leapp_configs.LEAPP_PKGS_CONF_PATH)
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        files.restore_file_from_backup(leapp_configs.LEAPP_PKGS_CONF_PATH)
+        return action.ActionResult()
