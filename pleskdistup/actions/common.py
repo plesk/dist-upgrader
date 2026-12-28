@@ -106,8 +106,14 @@ class DisableSuspiciousKernelModules(action.ActiveAction):
 
 
 class RecreateAwstatsConfigurationFiles(action.ActiveAction):
-    def __init__(self) -> None:
+    model_conf_path: typing.Optional[str]
+
+    def __init__(self, model_conf_path: typing.Optional[str] = None) -> None:
         self.name = "recreate AWStats configuration files for domains"
+        self.model_conf_path = model_conf_path
+
+    def _is_required(self) -> bool:
+        return self.model_conf_path is None or os.path.exists(self.model_conf_path)
 
     def get_awstats_domains(self) -> typing.Set[str]:
         domains_awstats_directory = "/usr/local/psa/etc/awstats/"
