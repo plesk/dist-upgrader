@@ -2,6 +2,7 @@
 
 from .common_checks import *
 from .common import *
+from .convert import *
 from .distupgrade import *
 from .emails import *
 from .extensions import *
