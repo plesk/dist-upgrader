@@ -35,7 +35,7 @@ class FixNamedConfig(action.ActiveAction):
 
         if os.path.getsize(target_file) == 0:
             with open(target_file, "w") as f:
-                f.write("# almalinux8to9 workaround commentary")
+                f.write("# dist-upgrade workaround commentary")
 
     def _prepare_action(self) -> action.ActionResult:
         for bind_configs in dns.get_all_includes_from_bind_config(self.named_conf, chroot_dir=self.chrooted_configuration_path):
