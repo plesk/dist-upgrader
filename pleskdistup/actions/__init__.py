@@ -13,6 +13,7 @@ from .mariadb import *
 from .mounts import *
 from .network_manager import *
 from .packages import *
+from .perl import *
 from .php import *
 from .plesk import *
 from .rpm import *
