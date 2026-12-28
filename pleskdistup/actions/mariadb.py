@@ -5,7 +5,7 @@ import subprocess
 import typing
 from abc import ABC, abstractmethod
 
-from pleskdistup.common import action, dpkg, files, log, mariadb, motd, packages, rpm, systemd
+from pleskdistup.common import action, dist, dpkg, files, log, mariadb, motd, packages, rpm, systemd
 
 
 MARIADB_VERSION_ON_UBUNTU_20 = mariadb.MariaDBVersion("10.3.38")
@@ -54,6 +54,49 @@ class AssertMariadbRepoEnabled(action.CheckAction):
 
         repofiles = files.find_files_case_insensitive(self.repo_dir, self.known_repo_files)
         return any(rpm.has_enabled_repository(repofile) for repofile in repofiles)
+
+
+class AssertMariadbRepoAvailable(action.CheckAction):
+    def __init__(
+        self,
+        mariadb_version_on_target: mariadb.MariaDBVersion,
+        known_repo_files: typing.List[str],
+        repo_dir: str = "/etc/yum.repos.d",
+    ):
+        self.name = "check mariadb repo available"
+        self.mariadb_version_on_target = mariadb_version_on_target
+        self.known_repo_files = known_repo_files
+        self.repo_dir = repo_dir
+        self.description = """
+The MariaDB repository with id '{}' from the file '{}' is not accessible.
+\tThis issue may be caused by the deprecation of the currently installed MariaDB version or the disabling
+\tof the MariaDB repository by the provider. To resolve this, update MariaDB to any version from the official
+\trepository 'rpm.mariadb.org', or use the official archive repository for your current MariaDB version at 'archive.mariadb.org'.
+"""
+
+    def _do_check(self) -> bool:
+        if not mariadb.is_mariadb_installed() or mariadb.get_installed_mariadb_version() <= self.mariadb_version_on_target:
+            return True
+
+        repofiles = files.find_files_case_insensitive(self.repo_dir, self.known_repo_files)
+        if len(repofiles) == 0:
+            return True
+
+        # The repository will be deprecated for any distro at once, so checking against the
+        # running host's own major version is enough.
+        releasever = dist.get_distro().version
+        for repofile in repofiles:
+            for repo in rpm.extract_repodata(repofile):
+                if not repo.url or ".mariadb.org" not in repo.url:
+                    continue
+
+                repo_baseurl = repo.url.replace("$releasever", releasever).replace("$basearch", "x86_64")
+                result = subprocess.run(["/usr/bin/curl", "-s", "-o", "/dev/null", "-f", repo_baseurl])
+                if result.returncode != 0:
+                    self.description = self.description.format(repo.id, repofile)
+                    return False
+
+        return True
 
 
 def get_db_server_config_file():
