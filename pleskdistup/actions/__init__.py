@@ -18,4 +18,5 @@ from .plesk import *
 from .rpm import *
 from .services import *
 from .spamassassin import *
+from .stattools import *
 from .systemd import *
