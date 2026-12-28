@@ -1,12 +1,13 @@
 # Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
 import os
+import re
 import shutil
 import subprocess
 import typing
 import urllib.parse
 
-from pleskdistup.common import action, dns, dpkg, files, log, motd, packages, systemd
+from pleskdistup.common import action, dns, dpkg, files, log, motd, packages, plesk, rpm, systemd, util
 
 
 class AssertPackageIsNotInstalled(action.CheckAction):
@@ -486,3 +487,121 @@ class RemovePackagesOnFinish(action.ActiveAction):
 
     def estimate_post_time(self) -> int:
         return 5 * len(self.packages_to_remove)
+
+
+# ToDo. Implement DEB-based support: this reads /etc/yum.repos.d repo files
+# directly, DEB would need to read Plesk's apt sources.list.d files instead.
+class AssertPleskRepositoriesNotNoneLink(action.CheckAction):
+    def __init__(self):
+        self.name = "checking if plesk repositories does not have a 'none' link"
+        self.description = """There are plesk repositories with link set to 'none'. To proceed with the conversion, remove following repositories:
+\t- {}
+"""
+
+    def _do_check(self) -> bool:
+        none_link_repos = []
+        for file in files.find_files_case_insensitive("/etc/yum.repos.d", ["plesk*.repo"]):
+            for repo in rpm.extract_repodata(file):
+                if rpm.repository_has_none_link(repo):
+                    none_link_repos.append(f"{repo.id!r} from repofile {file!r}")
+
+        if len(none_link_repos) == 0:
+            return True
+
+        self.description = self.description.format("\n\t- ".join(none_link_repos))
+        return False
+
+
+class CheckSourcePointsToArchiveURL(action.CheckAction):
+    AUTOINSTALLERRC_PATH = os.path.expanduser('~/.autoinstallerrc')
+
+    def __init__(self):
+        self.name = "checking if SOURCE points to old archive"
+        self.description = f"""Old archive doesn't serve up-to-date Plesk.
+\tEdit {self.AUTOINSTALLERRC_PATH} and change SOURCE - i.e. https://autoinstall.plesk.com
+""".format(self)
+
+    def _do_check(self) -> bool:
+        if not os.path.exists(self.AUTOINSTALLERRC_PATH):
+            return True
+        p = re.compile(r'^\s*SOURCE\s*=\s*https?://autoinstall-archives.plesk.com')
+        with open(self.AUTOINSTALLERRC_PATH) as f:
+            for line in f:
+                if p.search(line):
+                    return False
+        return True
+
+
+# ToDo. Implement DEB-based support: only the package lookup
+# (rpm.filter_installed_packages) is RPM-specific, the rest already goes
+# through the plesk installer.
+class ReinstallRoundcubePleskComponents(action.ActiveAction):
+    def __init__(self):
+        self.name = "re-installing roundcube plesk components"
+
+    def is_required(self) -> bool:
+        return plesk.is_component_installed("roundcube")
+
+    def _prepare_action(self) -> action.ActionResult:
+        packages.remove_packages(rpm.filter_installed_packages(["plesk-roundcube"]))
+        return action.ActionResult()
+
+    def _post_action(self) -> action.ActionResult:
+        util.logged_check_call(["/usr/sbin/plesk", "installer", "add", "--components", "roundcube"])
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        util.logged_check_call(["/usr/sbin/plesk", "installer", "add", "--components", "roundcube"])
+        systemd.restart_services(["sw-cp-server"])
+        return action.ActionResult()
+
+    def estimate_prepare_time(self):
+        return 10
+
+    def estimate_post_time(self):
+        return 60
+
+    def estimate_revert_time(self):
+        return 3 * 60
+
+
+# ToDo. Implement DEB-based support: same RPM-only package lookup
+# (rpm.filter_installed_packages) as ReinstallRoundcubePleskComponents.
+class ReinstallPhpmyadminPleskComponents(action.ActiveAction):
+    def __init__(self) -> None:
+        self.name = "re-installing plesk components"
+
+    def _prepare_action(self) -> action.ActionResult:
+        components_pkgs = [
+            "psa-phpmyadmin",
+        ]
+
+        packages.remove_packages(rpm.filter_installed_packages(components_pkgs))
+        return action.ActionResult()
+
+    def _post_action(self) -> action.ActionResult:
+        # We should reinstall psa-phpmyadmin over plesk installer to make sure every trigger
+        # will be called. It's because triggers that creates phpmyadmin configuration files
+        # expect plesk on board. Hence when we install the package in scope of temporary OS
+        # the file can't be created.
+        phpmyadmin_package_name: str = "psa-phpmyadmin"
+        if packages.is_package_installed(phpmyadmin_package_name):
+            packages.remove_packages([phpmyadmin_package_name])
+
+        util.logged_check_call(["/usr/sbin/plesk", "installer", "update"])
+
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        util.logged_check_call(["/usr/sbin/plesk", "installer", "update"])
+        systemd.restart_services(["sw-cp-server"])
+        return action.ActionResult()
+
+    def estimate_prepare_time(self) -> int:
+        return 10
+
+    def estimate_post_time(self) -> int:
+        return 60
+
+    def estimate_revert_time(self) -> int:
+        return 3 * 60

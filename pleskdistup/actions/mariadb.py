@@ -11,9 +11,11 @@ from pleskdistup.common import action, dpkg, files, log, mariadb, motd, packages
 MARIADB_VERSION_ON_UBUNTU_20 = mariadb.MariaDBVersion("10.3.38")
 
 
+# ToDo. Implement DEB-based support: _post_action hardcodes "dnf install", DEB
+# would need apt and the Debian/Ubuntu mariadb-connector package name.
 class AddMysqlConnector(action.ActiveAction):
-    def __init__(self):
-        self.name = "install MySQL connector"
+    def __init__(self) -> None:
+        self.name = "install mysql connector"
 
     def _is_required(self) -> bool:
         return mariadb.is_mysql_installed()

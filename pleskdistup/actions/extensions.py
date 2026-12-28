@@ -7,6 +7,7 @@ import sys
 import typing
 
 from pleskdistup.common import action, dist, dnssec, files, motd, packages, plesk, log, systemd, util, version
+from .rpm import FetchGPGKeyForLeapp
 
 
 class DisableGrafana(action.ActiveAction):
@@ -356,6 +357,71 @@ class ReinstallAmavisAntivirus(action.ActiveAction):
 
     def estimate_post_time(self) -> int:
         return 30
+
+
+class FetchKernelCareGPGKey(FetchGPGKeyForLeapp):
+    def __init__(self):
+        self.name = "fetching KernelCare GPG key"
+        self.target_repository_files_regex = ["kernelcare*.repo"]
+        super().__init__()
+
+
+class FetchPleskGPGKey(FetchGPGKeyForLeapp):
+    def __init__(self):
+        self.name = "fetching Plesk GPG key"
+        self.target_repository_files_regex = ["plesk*.repo"]
+        super().__init__()
+
+
+class FetchImunifyGPGKey(FetchGPGKeyForLeapp):
+    def __init__(self):
+        self.name = "fetching Imunify360 GPG key"
+        self.target_repository_files_regex = ["imunify*.repo"]
+        super().__init__()
+
+    def _is_required(self) -> bool:
+        expected_packs = ["imunify-antivirus", "imunify-core", "imunify-common", "imunify-release"]
+        return len(packages.filter_installed_packages(expected_packs)) == len(expected_packs)
+
+
+class AdoptSOGo(action.ActiveAction):
+    def __init__(self):
+        self.name = "adopting SOGo extension"
+        self.sogo_config = "/etc/sogo/sogo.conf"
+        self.sogo_repo_file = "/etc/yum.repos.d/plesk-ext-sogo.repo"
+
+    def _is_required(self) -> bool:
+        return packages.is_package_installed("sogo")
+
+    def _prepare_action(self) -> action.ActionResult:
+        files.backup_file(self.sogo_config)
+        return action.ActionResult()
+
+    def fix_permissions(self) -> None:
+        target_dirs = ["/run/sogo", "/var/lib/sogo/", "/var/log/sogo/", "/var/spool/sogo/", "/etc/sogo/"]
+        for target_dir in target_dirs:
+            files.change_directory_ownership(target_dir, "sogo", "sogo", recursive=True)
+        files.change_file_ownership(self.sogo_config, "sogo", "sogo")
+
+    def _post_action(self) -> action.ActionResult:
+        # This temporarily replaces systemctl with a no-op stub, allowing
+        # post-install scripts to run without disrupting the conversion service
+        # by calling the systemd daemon-reload operation.
+        with systemd.systemctl_stub():
+            packages.install_packages(["sogo", "sogo-tool"])
+
+        files.restore_file_from_backup(self.sogo_config)
+        self.fix_permissions()
+
+        systemd.enable_services(["sogod"])
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        files.restore_file_from_backup(self.sogo_config)
+        return action.ActionResult()
+
+    def estimate_post_time(self) -> int:
+        return 1 * 60
 
 
 def _is_dnssec_extension_installed() -> bool:
