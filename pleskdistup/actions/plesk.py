@@ -495,16 +495,22 @@ class AssertMinPleskVersion(action.CheckAction):
 class AssertPleskVersionIsAvailable(action.CheckAction):
     _description_template: str
 
-    def __init__(self):
+    def __init__(self, allow_unavailable_version: bool = False):
         self.name = "check if currently installed Plesk version is available"
-        self.description = "Currently installed Plesk version is outdated. Please upgrade Plesk to the latest version by 'plesk installer'"
-        self._description_template = "Currently installed Plesk version {current_version} is outdated. Please upgrade Plesk to the latest version by 'plesk installer'"
+        self.description = "Currently installed Plesk version is not available on autoinstall.plesk.com. Please upgrade Plesk to the latest version by 'plesk installer'"
+        self._description_template = (
+            "Currently installed Plesk version {current_version} is not available on autoinstall.plesk.com. "
+            "If this is an outdated version, please upgrade Plesk to the latest version by 'plesk installer'. "
+            "If this is a Testing/in-progress build, use --allow-unavailable-plesk-version to proceed with the conversion anyway."
+        )
+        self._allow_unavailable_version = allow_unavailable_version
 
     def _do_check(self) -> bool:
         try:
             available_versions = plesk.get_available_plesk_versions()
             if available_versions == []:
                 log.warn("Unable to retrieve available versions from autoinstall.plesk.com")
+                self.description = "Unable to verify whether the currently installed Plesk version is available on autoinstall.plesk.com. Please check network connectivity to autoinstall.plesk.com and try again."
                 return False
             current_version = plesk.get_plesk_version()
             # The product list does not contain information about hotfixes, so our comparison can't be so accurate
@@ -518,6 +524,12 @@ class AssertPleskVersionIsAvailable(action.CheckAction):
             log.debug(f"Plesk version installed on the host is '{current_version}'")
 
             if current_version not in available_versions:
+                if self._allow_unavailable_version:
+                    log.warn(
+                        f"Plesk version {current_version} is not available on autoinstall.plesk.com, "
+                        "continuing anyway due to --allow-unavailable-plesk-version"
+                    )
+                    return True
                 self.description = self._description_template.format(current_version=current_version)
                 return False
 
