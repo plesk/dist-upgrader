@@ -873,6 +873,7 @@ class AssertSshPermitRootLoginConfigured(action.CheckAction):
     `SubstituteSshPermitRootLoginConfigured` to handle them appropriately.
     """
     skip_known_substitudes: bool
+    allowed_values = ("yes", "prohibit-password", "no", "forced-commands-only")
 
     def __init__(self, skip_known_substitudes=False) -> None:
         self.name = "checking if PermitRootLogin is configured in sshd_config"
@@ -891,11 +892,11 @@ class AssertSshPermitRootLoginConfigured(action.CheckAction):
 
         with open(sshd_config, "r") as f:
             for line in f:
-                if line.strip().startswith("PermitRootLogin yes") or \
-                   line.strip().startswith("PermitRootLogin prohibit-password"):
+                stripped = line.strip()
+                if any(stripped.startswith(f"PermitRootLogin {value}") for value in self.allowed_values):
                     return True
 
-                if self.skip_known_substitudes and line.strip().startswith("PermitRootLogin without-password"):
+                if self.skip_known_substitudes and stripped.startswith("PermitRootLogin without-password"):
                     log.debug("Skipping known substitute for PermitRootLogin")
                     return True
 
