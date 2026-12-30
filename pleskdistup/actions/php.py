@@ -3,7 +3,7 @@
 import os
 import shutil
 
-from pleskdistup.common import action, systemd
+from pleskdistup.common import action, files, systemd
 
 OS_VENDOR_PHP_FPM_CONFIG = "/etc/php-fpm.d/www.conf"
 
@@ -42,3 +42,28 @@ class FixOsVendorPhpFpmConfiguration(action.ActiveAction):
 
     def estimate_post_time(self) -> int:
         return 1
+
+
+class AllowPhpFpmSystemdNotifyInAppArmor(action.ActiveAction):
+    """Let the distribution PHP-FPM report its start under the AppArmor profile of apparmor-profiles."""
+
+    def __init__(self) -> None:
+        self.name = "allow PHP-FPM to notify systemd under AppArmor"
+        self.profile_path = "/etc/apparmor.d/php-fpm"
+        self.local_profile_path = "/etc/apparmor.d/local/php-fpm"
+        self.rule = "/run/systemd/notify w,"
+
+    def _is_required(self) -> bool:
+        return os.path.exists(self.profile_path)
+
+    def _prepare_action(self) -> action.ActionResult:
+        if not files.find_file_substrings(self.local_profile_path, self.rule):
+            files.append_strings(self.local_profile_path, [f"\n{self.rule}\n"])
+        return action.ActionResult()
+
+    def _post_action(self) -> action.ActionResult:
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        # The rule stays: a partly upgraded host may already need it
+        return action.ActionResult()
