@@ -586,8 +586,13 @@ def main():
         )
         return 0
 
+    lock_file = options.state_dir + f"/{util_name}.lock"
     if not upgraders:
-        printerr(f"No upgraders found for your system ({distro})")
+        # The current OS stops matching the source one in the middle of the dist-upgrade
+        if os.path.exists(lock_file):
+            printerr(messages.ONGOING_MESSAGE.format(util_name=util_name))
+        else:
+            printerr(f"No upgraders found for your system ({distro})")
         return 1
     if len(upgraders) > 1:
         log.info(f"Multiple upgraders found ({len(upgraders)}), using the first one")
@@ -648,10 +653,9 @@ def main():
     # `do_convert` function we actually did not do anything useful yet, so there is nothing to revert.
     assign_killing_signals(create_exit_signal_handler(util_name, keep_motd=True if options.resume else False))
 
-    lock_file = options.state_dir + f"/{util_name}.lock"
     with try_lock(lock_file) as lock_acquired:
         if not lock_acquired:
-            printerr(f"{util_name} is ongoing. To check its status, please use `--monitor` or `--status`")
+            printerr(messages.ONGOING_MESSAGE.format(util_name=util_name))
             return 1
 
         options.status_flag_path = os.path.join(options.state_dir, "dist-upgrade-conversion.flag")
