@@ -1,4 +1,4 @@
-# Copyright 2023-2025. WebPros International GmbH. All rights reserved.
+# Copyright 2023-2026. WebPros International GmbH. All rights reserved.
 
 CONVERT_RESTART_MESSAGE = """
 \033[92m**************************************************************************************
@@ -54,6 +54,8 @@ Please attach the feedback archive to the created issue and provide as much info
 Every run of this option creates a new archive, so previously created ones are kept. You can safely remove the archive once it has been attached to the issue.
 **************************************************************************************\033[0m
 """
+
+ONGOING_MESSAGE = "{util_name} is ongoing. To check its status, please use `--monitor` or `--status`"
 
 NOT_SUPPORTED_ERROR = "Your distribution is not supported yet, please contact Plesk support for further assistance."
 
