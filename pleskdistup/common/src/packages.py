@@ -233,3 +233,35 @@ def get_package_installed_version(package_name: str) -> typing.Optional[str]:
         return rpm.get_package_installed_version(package_name)
     else:
         raise NotImplementedError(f"Unsupported distro {started_on}")
+
+
+def read_package_list(path: typing.Optional[str]) -> typing.Set[str]:
+    """Return the package names of a list file, one per line; empty when there is no path or no file."""
+    if path is None or not os.path.exists(path):
+        return set()
+
+    with open(path, encoding="utf-8") as f:
+        return set(f.read().split())
+
+
+def _write_package_list(path: str, pkgs: typing.Set[str]) -> None:
+    with open(path + ".next", "w", encoding="utf-8") as f:
+        f.writelines(f"{pkg}\n" for pkg in sorted(pkgs))
+    os.replace(path + ".next", path)
+
+
+def add_to_package_list(path: str, pkg: str) -> None:
+    _write_package_list(path, read_package_list(path) | {pkg})
+
+
+def remove_from_package_list(path: str, pkg: str) -> None:
+    """Remove the package from the list file; the file is deleted with its last package."""
+    pkgs = read_package_list(path)
+    if pkg not in pkgs:
+        return
+
+    pkgs.remove(pkg)
+    if pkgs:
+        _write_package_list(path, pkgs)
+    else:
+        os.remove(path)

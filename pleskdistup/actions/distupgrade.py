@@ -581,11 +581,13 @@ class UpgradePackagesFromNewRepositories(UpgradePackages):
 
 
 class DoDistupgrade(action.ActiveAction):
-    def __init__(self):
+    def __init__(self, extra_packages_path: typing.Optional[str] = None):
+        """extra_packages_path: a list file other actions fill with packages to install during the dist-upgrade."""
         self.name = "do dist-upgrade"
+        self.extra_packages_path = extra_packages_path
 
     def _prepare_action(self) -> action.ActionResult:
-        dpkg.do_distupgrade()
+        dpkg.do_distupgrade(extra_packages=packages.read_package_list(self.extra_packages_path))
         return action.ActionResult()
 
     def _post_action(self) -> action.ActionResult:

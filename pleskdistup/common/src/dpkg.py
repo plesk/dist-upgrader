@@ -339,8 +339,12 @@ def restore_installation(tmpfail_retry_intervals: typing.Optional[typing.List[in
     _exec_retry_when_locked(cmd, tmpfail_retry_intervals)
 
 
-def do_distupgrade(tmpfail_retry_intervals: typing.Optional[typing.List[int]] = None) -> None:
-    cmd = ["apt-get", "dist-upgrade", "-y"] + APT_CHOOSE_OLD_FILES_OPTIONS
+def do_distupgrade(
+    tmpfail_retry_intervals: typing.Optional[typing.List[int]] = None,
+    extra_packages: typing.Optional[typing.Iterable[str]] = None,
+) -> None:
+    """Run apt-get dist-upgrade, installing extra_packages in the same transaction."""
+    cmd = ["apt-get", "dist-upgrade", "-y"] + APT_CHOOSE_OLD_FILES_OPTIONS + sorted(extra_packages or [])
     _exec_retry_when_locked(cmd, tmpfail_retry_intervals)
 
 

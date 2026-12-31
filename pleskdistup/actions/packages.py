@@ -127,6 +127,42 @@ class InstallPackages(action.ActiveAction):
         return self.estimate_prepare_time()
 
 
+def _is_dns_served_by_systemd_resolved_only() -> bool:
+    if not systemd.is_service_active("systemd-resolved.service"):
+        return False
+    return dns.is_resolv_conf_served_by_systemd_resolved_only()
+
+
+class AddSystemdResolvedToDistupgradePackages(action.ActiveAction):
+    """
+    Install systemd-resolved during the dist-upgrade to a release where it is a package only
+    recommended by systemd, so apt may leave it out and DNS stops working.
+    """
+    package_name: str = "systemd-resolved"
+
+    def __init__(self, extra_packages_path: str, name: str = "adding systemd-resolved to the dist-upgrade packages"):
+        self.extra_packages_path = extra_packages_path
+        self.name = name
+
+    def _is_required(self) -> bool:
+        return _is_dns_served_by_systemd_resolved_only()
+
+    def _prepare_action(self) -> action.ActionResult:
+        packages.add_to_package_list(self.extra_packages_path, self.package_name)
+        return action.ActionResult()
+
+    def _post_action(self) -> action.ActionResult:
+        packages.remove_from_package_list(self.extra_packages_path, self.package_name)
+        return action.ActionResult()
+
+    def _revert_action(self) -> action.ActionResult:
+        packages.remove_from_package_list(self.extra_packages_path, self.package_name)
+        return action.ActionResult()
+
+    def estimate_prepare_time(self) -> int:
+        return 1
+
+
 class InstallSystemdResolvedSplitFromSystemd(action.ActiveAction):
     """Keep DNS working across the dist-upgrade that splits systemd-resolved out of systemd (251.3) into a package."""
     finish_message_fmt: str = """\tsystemd-resolved could not be installed after the dist-upgrade: {error}
@@ -138,9 +174,7 @@ class InstallSystemdResolvedSplitFromSystemd(action.ActiveAction):
         self.name = name
 
     def _is_required(self) -> bool:
-        if not systemd.is_service_active("systemd-resolved.service"):
-            return False
-        return dns.is_resolv_conf_served_by_systemd_resolved_only()
+        return _is_dns_served_by_systemd_resolved_only()
 
     def _is_revert_after_fail_required(self) -> bool:
         return True
