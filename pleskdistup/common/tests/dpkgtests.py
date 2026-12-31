@@ -238,6 +238,20 @@ class TestPackageStatus(unittest.TestCase):
             self.assertEqual(call[0][0], ["/usr/bin/dpkg-query", "--showformat", "${db:Status-status}", "--show", "grub-pc"])
 
 
+class TestDoDistupgrade(unittest.TestCase):
+    BASE_CMD = ["apt-get", "dist-upgrade", "-y"] + dpkg.APT_CHOOSE_OLD_FILES_OPTIONS
+
+    @mock.patch("src.dpkg._exec_retry_when_locked")
+    def test_without_extra_packages(self, mock_exec):
+        dpkg.do_distupgrade()
+        mock_exec.assert_called_once_with(self.BASE_CMD, None)
+
+    @mock.patch("src.dpkg._exec_retry_when_locked")
+    def test_extra_packages_and_retry_intervals(self, mock_exec):
+        dpkg.do_distupgrade([1, 2], extra_packages={"second", "first"})
+        mock_exec.assert_called_once_with(self.BASE_CMD + ["first", "second"], [1, 2])
+
+
 class TestPackageManagerLock(unittest.TestCase):
     HOLD_LOCK_SCRIPT = (
         "import fcntl, sys, time\n"
