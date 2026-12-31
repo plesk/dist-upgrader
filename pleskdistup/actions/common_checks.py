@@ -703,6 +703,26 @@ class AssertPleskWatchdogNotInstalled(action.CheckAction):
         return not packages.is_package_installed("psa-watchdog")
 
 
+class AssertUsrIsMerged(action.CheckAction):
+    def __init__(self):
+        self.name = "checking if /usr is merged"
+        self.description = """The system has an unmerged /usr, which leads to problems with installation of some packages.
+\tThe following paths are directories instead of links into /usr:
+\t- {}
+
+\tInstall the usrmerge package to merge them: apt-get install usrmerge
+"""
+
+    def _do_check(self) -> bool:
+        unmerged = [path for path in ("/bin", "/sbin", "/lib", "/lib64") if os.path.isdir(path) and not os.path.islink(path)]
+        log.debug(f"Unmerged /usr paths: {unmerged}")
+        if not unmerged:
+            return True
+
+        self.description = self.description.format("\n\t- ".join(unmerged))
+        return False
+
+
 class AssertDpkgNotLocked(action.CheckAction):
     def __init__(self):
         self.name = "check if dpkg is not locked"
