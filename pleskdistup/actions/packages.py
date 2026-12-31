@@ -2,12 +2,11 @@
 
 import os
 import re
-import shutil
 import subprocess
 import typing
 import urllib.parse
 
-from pleskdistup.common import action, dns, dpkg, files, log, motd, packages, plesk, rpm, systemd, util
+from pleskdistup.common import action, dns, dpkg, files, log, packages, plesk, rpm, systemd, util
 
 
 class AssertPackageIsNotInstalled(action.CheckAction):
@@ -135,8 +134,8 @@ def _is_dns_served_by_systemd_resolved_only() -> bool:
 
 class AddSystemdResolvedToDistupgradePackages(action.ActiveAction):
     """
-    Install systemd-resolved during the dist-upgrade to a release where it is a package only
-    recommended by systemd, so apt may leave it out and DNS stops working.
+    Install systemd-resolved during the dist-upgrade to a release where it is a separate package
+    that apt may leave out, so DNS would stop working.
     """
     package_name: str = "systemd-resolved"
 
@@ -160,59 +159,6 @@ class AddSystemdResolvedToDistupgradePackages(action.ActiveAction):
         return action.ActionResult()
 
     def estimate_prepare_time(self) -> int:
-        return 1
-
-
-class InstallSystemdResolvedSplitFromSystemd(action.ActiveAction):
-    """Keep DNS working across the dist-upgrade that splits systemd-resolved out of systemd (251.3) into a package."""
-    finish_message_fmt: str = """\tsystemd-resolved could not be installed after the dist-upgrade: {error}
-\tThe server resolves names through the servers listed in {resolv_conf}. To return to systemd-resolved, call:
-\t- apt-get install systemd-resolved
-"""
-
-    def __init__(self, name: str = "switching DNS to the upstream servers of systemd-resolved until its new package is installed"):
-        self.name = name
-
-    def _is_required(self) -> bool:
-        return _is_dns_served_by_systemd_resolved_only()
-
-    def _is_revert_after_fail_required(self) -> bool:
-        return True
-
-    def _prepare_action(self) -> action.ActionResult:
-        if not files.backup_exists(dns.RESOLV_CONF_PATH):
-            files.backup_file(dns.RESOLV_CONF_PATH, keep_symlink=True)
-        # Removed first: copying onto a symlink would change the files of systemd-resolved in /run instead
-        os.remove(dns.RESOLV_CONF_PATH)
-        shutil.copyfile(dns.SYSTEMD_RESOLVED_UPLINK_RESOLV_CONF_PATH, dns.RESOLV_CONF_PATH)
-        return action.ActionResult()
-
-    def _post_action(self) -> action.ActionResult:
-        # We don't restore the original file but rewrite it here instead, because we expect
-        # the new systemd-resolved to install its own file and likely won't work properly with the old one.
-        files.backup_file(dns.RESOLV_CONF_PATH)
-        try:
-            dpkg.install_packages(["systemd-resolved"])
-        except Exception as ex:
-            log.err(f"Unable to install systemd-resolved: {ex}")
-            files.restore_file_from_backup(dns.RESOLV_CONF_PATH)
-            motd.add_finish_ssh_login_message(self.finish_message_fmt.format(error=ex, resolv_conf=dns.RESOLV_CONF_PATH))
-            return action.ActionResult()
-
-        files.remove_backup(dns.RESOLV_CONF_PATH)
-        return action.ActionResult()
-
-    def _revert_action(self) -> action.ActionResult:
-        files.restore_file_from_backup(dns.RESOLV_CONF_PATH)
-        return action.ActionResult()
-
-    def estimate_prepare_time(self) -> int:
-        return 1
-
-    def estimate_post_time(self) -> int:
-        return 20
-
-    def estimate_revert_time(self) -> int:
         return 1
 
 
